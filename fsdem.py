@@ -1,28 +1,50 @@
 import numpy as np
 
+# np.trapz was renamed to np.trapezoid in NumPy 2.0 and later removed.
+_trapezoid = getattr(np, "trapezoid", None) or np.trapz
+
+
 def approx_func(x, y):
+    """Piecewise linear interpolant f of the observations (x, y) and its central-difference derivative df."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    x_max = x.max()
+
     def f(x_val):
-        if np.max(x_val) > max(x):
+        if np.max(x_val) >= x_max + 1:
             raise ValueError("x is larger than max observed value.")
         return np.interp(x_val, x, y)
+
     def df(x_val):
-        if np.max(x_val) > max(x):
+        if np.max(x_val) > x_max:
             raise ValueError("x is larger than max observed value.")
-        h = 1e-7  
+        h = 1e-7
+        x_val = np.asarray(x_val, dtype=float)
         return (f(x_val + h) - f(x_val - h)) / (2 * h)
+
     return f, df
 
+
 def fsdem(f, start, end, n=1000):
+    """Mean of f over [start, end] (trapezoidal rule on n points)."""
     x_values = np.linspace(start, end, n)
     y_values = f(x_values)
-    area = np.trapz(y_values, x_values)
-    return area / (end-start)
+    area = _trapezoid(y_values, x_values)
+    return area / (end - start)
+
 
 def stability(dx, start, end):
-    val = 0
-    for i in range(end-start+1):
-        val += dx(start + i)
-    return val/(end-start+1)
+    """Mean of dx over the integers start, start + 1, ..., end."""
+    xs = start + np.arange(end - start + 1)
+    try:
+        vals = np.asarray(dx(xs), dtype=float)  # one vectorised call
+        if vals.shape != xs.shape:
+            raise TypeError
+    except (TypeError, ValueError):  # dx that only accepts scalars (range errors recur below)
+        vals = np.array([dx(x) for x in xs.tolist()], dtype=float)
+    # Sequential sum, as in the original loop, so results are unchanged.
+    return np.cumsum(vals)[-1] / len(xs)
+
 
 '''
 USAGE:
